@@ -70,6 +70,18 @@ function standIn() {
       }, 2600);
       return 1;
     },
+    net_ports: ({ hosts }) => {
+      const names = { 22: "ssh", 80: "http", 443: "https", 3389: "ms-wbt-server", 5900: "vnc" };
+      const open = { "192.168.7.10": [3389], "192.168.7.20": [22, 3389], "192.168.7.60": [22], "192.168.7.50": [23] };
+      setTimeout(() => {
+        for (const ip of hosts) {
+          for (const port of open[ip] ?? []) emitDemo("ports-open", { id: 2, ip, port, service: names[port] ?? null });
+          emitDemo("ports-host", { id: 2, ip, open: open[ip] ?? [], closed: [], filtered: [] });
+        }
+        emitDemo("ports-end", { id: 2, stopped: false });
+      }, 1200);
+      return 2;
+    },
   };
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
   window.__TAURI_INTERNALS__ = {
@@ -158,6 +170,11 @@ try {
   await run(`document.querySelector('.net-table tr[data-ip="192.168.7.20"] .col-name, .net-table tr[data-ip="192.168.7.20"]').click()`);
   await sleep(500);
   await shot("rede");
+  await run(`document.querySelector('.net-detail-head .icon').click();
+    const pick = document.querySelector('.net-port-pick'); pick.value = 'remote'; pick.dispatchEvent(new Event('change'));
+    document.querySelector('.net-go').click()`);
+  await sleep(4600);
+  await shot("portas");
   await send("Browser.close");
 } finally {
   edge.kill();

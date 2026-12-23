@@ -33,6 +33,15 @@ Cada endereço aberto tem uma thread no Rust, que pinga e manda o resultado para
 
 O endereço identifica um ping no app inteiro. O IP de saída faz parte dele, como em `8.8.8.8 via 192.168.7.10`, e assim o mesmo destino pode rodar por várias redes ao mesmo tempo.
 
+### Busca de portas
+
+A busca de portas da tela Rede tem duas etapas:
+
+1. `net_scan` procura os aparelhos da faixa. Fora da rede local, também tenta as portas escolhidas (até 32) nos endereços que não respondem ao ping. Com uma lista maior, um aparelho de outra rede que ignora o ping pode ficar de fora.
+2. `net_ports` testa a lista de portas em cada aparelho encontrado. A quantidade de aparelhos testados ao mesmo tempo depende do tamanho da lista (`hosts_together`, em `ports.rs`).
+
+Os grupos prontos (acesso remoto, sites, câmeras e outros) ficam em `PORT_SETS`, e o filtro `porta:3389` fica em `matches`, os dois em `src/netmodel.ts`.
+
 ## Onde fica cada coisa
 
 | Pasta | Conteúdo |
@@ -65,7 +74,7 @@ O endereço identifica um ping no app inteiro. O IP de saída faz parte dele, co
 
 1. Troque o número em `package.json`, `src-tauri/tauri.conf.json` e `src-tauri/Cargo.toml`, e rode `cargo check` para atualizar o `Cargo.lock`.
 2. Faça o commit e envie para `main`.
-3. Crie a tag com o mesmo número e envie: `git tag v2.5.0` e `git push origin v2.5.0`.
+3. Crie a tag com o mesmo número e envie: `git tag v2.6.0` e `git push origin v2.6.0`.
 
 O GitHub Actions testa, compila e publica o instalador e o portátil em Releases.
 

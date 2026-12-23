@@ -398,13 +398,26 @@ export function compareBy(column: Column, nameFor: (d: Device) => string, kindFo
   };
 }
 
-/** Whether a device matches what the user typed in the filter. */
-export function matches(device: Device, query: string, extra: string[] = []): boolean {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+/**
+ * Whether a device matches what the user typed in the filter. "porta:3389" or
+ * "port:80,443" keeps devices with one of those ports open.
+ */
+export function matches(device: Device, query: string, extra: string[] = [], open: number[] = device.services): boolean {
+  const words: string[] = [];
+  for (const word of query.toLowerCase().split(/\s+/).filter(Boolean)) {
+    const wanted = word.match(/^(?:portas?|ports?):(.*)$/);
+    if (!wanted) {
+      words.push(word);
+      continue;
+    }
+    // Half typed, such as "porta:" or "porta:80-": no filter yet.
+    const ports = portList(wanted[1]);
+    if (ports && !open.some((port) => ports.has(port))) return false;
+  }
   if (words.length === 0) return true;
   const text = [
     device.ip, device.mac, device.vendor, device.dns, device.netbios, device.workgroup, device.mdns,
-    device.upnp?.name, device.upnp?.model, device.upnp?.maker, device.web?.title, ...device.services.map(String), ...extra,
+    device.upnp?.name, device.upnp?.model, device.upnp?.maker, device.web?.title, ...open.map(String), ...extra,
   ]
     .filter(Boolean)
     .join(" ")
@@ -426,6 +439,11 @@ export function portCount(spec: string): number | null {
   if (spec === "quick") return 98;
   if (spec === "common") return 1235;
   if (spec === "all") return 65535;
+  return portList(spec)?.size ?? null;
+}
+
+/** The ports of a list such as "80, 443, 8000-8100", or null when it is not one. */
+export function portList(spec: string): Set<number> | null {
   const parts = spec.split(/[,; \n]+/).map((p) => p.trim()).filter(Boolean);
   if (parts.length === 0) return null;
   const ports = new Set<number>();
@@ -437,7 +455,24 @@ export function portCount(spec: string): number | null {
     if (first < 1 || last > 65535 || last < first) return null;
     for (let port = first; port <= last; port++) ports.add(port);
   }
-  return ports.size;
+  return ports;
+}
+
+/** Ready-made lists for finding who has a kind of service open. */
+export const PORT_SETS = {
+  remote: "22, 23, 3389, 4899, 5900, 5938, 5985",
+  web: "80, 443, 5000, 5001, 8000, 8080, 8081, 8443, 8888, 9090",
+  files: "21, 139, 445, 548, 2049",
+  printers: "515, 631, 9100",
+  cameras: "554, 8554, 34567, 37777",
+  databases: "1433, 1521, 3050, 3306, 5432, 6379, 27017",
+} as const;
+
+/** How many devices have each port open, the most common first. */
+export function tallyPorts(lists: number[][]): [port: number, devices: number][] {
+  const counts = new Map<number, number>();
+  for (const list of lists) for (const port of new Set(list)) counts.set(port, (counts.get(port) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0]);
 }
 
 /** A CSV cell: quoted when it holds separators, quotes or line breaks. */

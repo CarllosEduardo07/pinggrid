@@ -8,11 +8,14 @@ import {
   matches,
   nameOf,
   ownerNameOf,
+  PORT_SETS,
   portCount,
+  portList,
   rangesText,
   readInventory,
   recordScan,
   systemOf,
+  tallyPorts,
   toCsv,
   toHtml,
   type Device,
@@ -129,6 +132,26 @@ test("counts and writes port ranges", () => {
   assert.equal(portCount("90-80"), null);
   assert.equal(portCount("70000"), null);
   assert.equal(portCount("http"), null);
+});
+
+test("filters by open port", () => {
+  const pc = device({ ip: "192.168.0.80", services: [445] });
+  const open = [445, 3389];
+  assert.ok(matches(pc, "porta:3389", [], open));
+  assert.ok(matches(pc, "port:80,3389", [], open));
+  assert.ok(matches(pc, "porta:3000-4000 192.168", [], open));
+  // The 80 of the address is not a port.
+  assert.ok(!matches(pc, "porta:80", [], open));
+  // Half typed: nothing is hidden yet.
+  assert.ok(matches(pc, "porta:", [], open));
+  assert.ok(matches(pc, "3389", [], open));
+});
+
+test("counts how many devices have each port open", () => {
+  assert.deepEqual(tallyPorts([[80, 443], [80], [22, 443, 80]]), [[80, 3], [443, 2], [22, 1]]);
+  assert.deepEqual(tallyPorts([]), []);
+  for (const spec of Object.values(PORT_SETS)) assert.ok(portList(spec)!.size <= 32, spec);
+  assert.equal(portList("quick"), null);
 });
 
 test("picks the range of a network", () => {

@@ -2316,8 +2316,9 @@ body.network-on #toggle-history {
 }
 
 .net-pick {
-  flex: 0 1 320px;
+  flex: 1 1 200px;
   width: auto;
+  max-width: 320px;
   min-width: 0;
 }
 
@@ -2328,10 +2329,81 @@ body.network-on #toggle-history {
 }
 
 .net-range {
-  flex: 1 1 170px;
+  flex: 1 1 150px;
   min-width: 120px;
   font-family: var(--mono);
   font-size: 13px;
+}
+
+.net-port-pick {
+  flex: 1 1 190px;
+  width: auto;
+  max-width: 260px;
+  min-width: 0;
+}
+
+.net-port-text {
+  flex: 1 1 130px;
+  max-width: 200px;
+  min-width: 110px;
+  font-size: 13px;
+}
+
+/* Open ports of the list, each one a filter. */
+.net-port-row {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-height: 96px;
+  overflow-y: auto;
+}
+
+.net-port-row[hidden] {
+  display: none;
+}
+
+.port-row-title {
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+.port-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+.port-chip:hover {
+  border-color: var(--brand);
+}
+
+.port-chip .count {
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.port-chip.on {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: #fff;
+}
+
+.port-chip.on .count {
+  color: inherit;
+}
+
+.badge.hit {
+  border-color: var(--brand);
+  background: var(--brand-soft);
 }
 
 .net-services {
@@ -3134,6 +3206,12 @@ body.network-on #toggle-history {
   }
 }
 
+@container network (max-width: 1120px) {
+  .net-form {
+    flex-wrap: wrap;
+  }
+}
+
 @container network (max-width: 980px) {
   .net-table .col-mac {
     display: none;
@@ -3183,8 +3261,10 @@ body.network-on #toggle-history {
     flex-wrap: wrap;
   }
 
-  .net-pick {
+  .net-pick,
+  .net-port-pick {
     flex-basis: 100%;
+    max-width: none;
   }
 
   .net-go span {

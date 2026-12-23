@@ -387,13 +387,24 @@ impl Throttle {
 }
 
 /// Finds the devices of a list of addresses. Each device arrives as
-/// `net-device` every time more is known about it; then `net-end`.
+/// `net-device` every time more is known about it; then `net-end`. `ports`
+/// are the ones about to be checked, tried here on addresses that stay quiet.
 #[tauri::command]
-fn net_scan(handle: AppHandle, app: State<App>, addresses: Vec<String>, services: bool) -> Result<u64, String> {
+fn net_scan(
+    handle: AppHandle,
+    app: State<App>,
+    addresses: Vec<String>,
+    services: bool,
+    ports: Option<String>,
+) -> Result<u64, String> {
     let ips: Vec<std::net::Ipv4Addr> = addresses.iter().filter_map(|a| a.parse().ok()).collect();
     if ips.is_empty() || ips.len() > net::discover::MAX_ADDRESSES {
         return Err("scanSize".into());
     }
+    let knock = match ports {
+        Some(spec) => net::ports::profile(&spec).ok_or("portsInvalid")?,
+        None => Vec::new(),
+    };
     let id = app.scan_run.fetch_add(1, Ordering::SeqCst) + 1;
     thread::spawn(move || {
         let app = handle.state::<App>();
@@ -411,7 +422,7 @@ fn net_scan(handle: AppHandle, app: State<App>, addresses: Vec<String>, services
                 );
             }
         };
-        net::discover::run(&ips, net::discover::Options { services }, &keep_going, &emit, &progress);
+        net::discover::run(&ips, net::discover::Options { services, knock }, &keep_going, &emit, &progress);
         let _ = handle.emit_to("main", "net-end", json!({ "id": id, "stopped": !keep_going() }));
     });
     Ok(id)
@@ -471,7 +482,7 @@ fn net_ports(handle: AppHandle, app: State<App>, hosts: Vec<String>, spec: Strin
         let app = handle.state::<App>();
         let keep_going = || app.ports_run.load(Ordering::SeqCst) == id;
         let networks = net::adapters::list();
-        let together = hosts.len().clamp(1, 4);
+        let together = ports::hosts_together(hosts.len(), list.len());
         let next = std::sync::atomic::AtomicUsize::new(0);
         let done = std::sync::atomic::AtomicUsize::new(0);
         let total = hosts.len() * list.len();
@@ -504,9 +515,9 @@ fn net_ports(handle: AppHandle, app: State<App>, hosts: Vec<String>, spec: Strin
                         }
                     });
                     // A lost packet looks like a firewall: ask silent ports once
-                    // more, unless the device ignores everything.
+                    // more, unless the device ignores a long list whole.
                     let silent: Vec<usize> = (0..list.len()).filter(|&k| states[k] == Port::Filtered).collect();
-                    if keep_going() && !silent.is_empty() && silent.len() <= 300 && silent.len() < list.len() {
+                    if keep_going() && !silent.is_empty() && silent.len() <= 300 && (silent.len() < list.len() || list.len() <= 16) {
                         let again: Vec<std::net::SocketAddr> = silent.iter().map(|&k| targets[k]).collect();
                         ports::scan(&again, timeout * 2, 1024 / together, &keep_going, &mut |j, state, _| {
                             states[silent[j]] = state;

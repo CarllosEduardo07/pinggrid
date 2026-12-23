@@ -35,8 +35,11 @@ A internet caiu, ou foi só o servidor? Em vez de abrir uma janela preta para ca
 - **Mostra quem é quem:** nome, dono (quando o aparelho anuncia), MAC, fabricante, modelo e tipo.
 - **Encontra as faixas sozinho**, inclusive as da VPN e do modem antes do roteador.
 - **Portas em uso, livres e sem resposta**, com o serviço que está rodando. Não precisa ser administrador.
+- **Quem tem a porta aberta:** escolha a faixa e as portas (acesso remoto, sites, câmeras, bancos ou as suas) e veja só os aparelhos que têm alguma delas aberta. Depois, filtre a lista por porta com um clique.
 - **Um clique para abrir** site, área de trabalho remota ou pastas compartilhadas, e para ligar PCs pela rede.
 - **Compara com a última busca** e marca o que é novo e o que sumiu.
+
+![Busca de portas de acesso remoto, com filtros por porta e só os aparelhos que têm alguma aberta](docs/portas.png)
 
 ### Histórico
 

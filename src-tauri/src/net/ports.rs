@@ -244,6 +244,12 @@ pub fn profile(spec: &str) -> Option<Vec<u16>> {
     }
 }
 
+/// How many devices to check at once: few ports leave room for many devices,
+/// with about a thousand connections open in all.
+pub fn hosts_together(hosts: usize, ports: usize) -> usize {
+    (1024 / ports.max(1)).clamp(4, 64).min(hosts.max(1))
+}
+
 /// The usual service on a port. Names follow the IANA registry where it
 /// has one; others are what devices actually run there.
 pub fn service(port: u16) -> Option<&'static str> {
@@ -449,6 +455,15 @@ mod tests {
         assert!(QUICK.windows(2).all(|w| w[0] < w[1]), "QUICK must stay sorted");
         // The interface shows these counts: keep portCount in src/netmodel.ts in step.
         assert_eq!((QUICK.len(), common.len()), (98, 1235));
+    }
+
+    #[test]
+    fn checks_many_devices_at_once_when_ports_are_few() {
+        assert_eq!(hosts_together(254, 1), 64);
+        assert_eq!(hosts_together(254, 98), 10);
+        assert_eq!(hosts_together(254, 65535), 4);
+        assert_eq!(hosts_together(3, 1), 3);
+        assert_eq!(hosts_together(0, 0), 1);
     }
 
     #[test]

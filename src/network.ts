@@ -12,11 +12,14 @@ import {
   matches,
   nameOf,
   ownerNameOf,
+  PORT_SETS,
   portCount,
+  portList,
   rangesText,
   readInventory,
   recordScan,
   systemOf,
+  tallyPorts,
   toCsv,
   toHtml,
   type Column,
@@ -168,6 +171,20 @@ export function serviceLabel(name: string | null | undefined): string {
 const PROFILES = ["quick", "common", "all", "custom"] as const;
 type Profile = (typeof PROFILES)[number];
 
+const SETS = Object.keys(PORT_SETS) as (keyof typeof PORT_SETS)[];
+/** Ports offered as filters before "+n". */
+const PORT_CHIPS = 8;
+
+/** A search for who has some ports open: finds the devices, then checks them. */
+interface Hunt {
+  spec: string;
+  /** Null when any open port counts. */
+  ports: Set<number> | null;
+  phase: "devices" | "ports" | "done";
+  stopped: boolean;
+  ended: number;
+}
+
 export class NetworkView {
   private readonly root: HTMLElement;
   private readonly host: NetworkHost;
@@ -195,6 +212,13 @@ export class NetworkView {
   private progress = { done: 0, total: 0, learning: 0 };
   private readonly reports = new Map<string, PortReport>();
   private ports = { id: 0, buffer: null as (() => void)[] | null, running: false, hosts: [] as string[], done: 0, total: 0 };
+  /** Every port seen open since the search, whichever check saw it. */
+  private readonly seenOpen = new Map<string, Set<number>>();
+  private hunt: Hunt | null = null;
+  /** In a port search, also list devices without those ports. */
+  private huntAll = false;
+  private readonly portFilter = new Set<number>();
+  private allPortChips = false;
   private readonly shares = new Map<string, SharesState>();
   private readonly nmap = new Map<string, NmapState>();
   private nmapRun = { id: 0, buffer: null as (() => void)[] | null, ip: "" };
@@ -207,6 +231,9 @@ export class NetworkView {
   private readonly pick = h("select", { class: "net-pick" });
   private readonly range = h("input", { class: "net-range", autocomplete: "off", spellcheck: "false" });
   private readonly hint = h("p", { class: "net-hint" });
+  private readonly portPick = h("select", { class: "net-port-pick" });
+  private readonly portText = h("input", { class: "net-port-text mono", autocomplete: "off", spellcheck: "false", hidden: true });
+  private readonly portRow = h("div", { class: "net-port-row", role: "group", hidden: true });
   private readonly services = h("input", { type: "checkbox", checked: true });
   private readonly go = h("button", { class: "primary net-go", type: "submit" });
   private readonly filter = h("input", { type: "search", class: "net-filter", autocomplete: "off", spellcheck: "false" });
@@ -291,7 +318,7 @@ export class NetworkView {
           this.renderPortsProgress();
         }),
       ),
-      listen<{ id: number; stopped: boolean }>("ports-end", this.accept(this.ports, () => this.onPortsEnd())),
+      listen<{ id: number; stopped: boolean }>("ports-end", this.accept(this.ports, ({ stopped }) => this.onPortsEnd(stopped))),
       listen<{ id: number; ip: string; result?: NmapResult; error?: string }>(
         "nmap-end",
         this.accept(this.nmapRun, ({ ip, result, error }) => {
@@ -364,6 +391,12 @@ export class NetworkView {
       this.error.textContent = "";
       this.matchPick();
     });
+    this.portPick.addEventListener("change", () => {
+      this.error.textContent = "";
+      this.portText.hidden = this.portPick.value !== "custom";
+      if (!this.portText.hidden) this.portText.focus();
+    });
+    this.portText.addEventListener("input", () => (this.error.textContent = ""));
     this.filter.addEventListener("input", () => {
       this.query = this.filter.value;
       this.renderTable(true);
@@ -393,6 +426,8 @@ export class NetworkView {
       { class: "net-form", submit: (event: Event) => this.submit(event) },
       this.pick,
       this.range,
+      this.portPick,
+      this.portText,
       h(
         "span",
         { class: "net-services" },
@@ -401,6 +436,24 @@ export class NetworkView {
       ),
       this.go,
     );
+    const chosen = this.portPick.value;
+    this.portPick.replaceChildren(
+      h("option", { value: "" }, t("huntNone")),
+      h(
+        "optgroup",
+        { label: t("huntGroup") },
+        ...SETS.map((set) => h("option", { value: set }, t(`hunt_${set}`))),
+        h("option", { value: "quick" }, t("huntQuick", { n: portCount("quick")! })),
+        h("option", { value: "common" }, t("huntCommon", { n: portCount("common")! })),
+        h("option", { value: "custom" }, t("huntCustom")),
+      ),
+    );
+    this.portPick.value = chosen;
+    label(this.portPick, "huntPick");
+    tip(this.portPick, t("tip_hunt"));
+    label(this.portText, "netCustomPorts");
+    this.portText.placeholder = "3389, 8000-8100";
+    label(this.portRow, "huntFilter");
     label(this.pick, "netPick");
     tip(this.pick, t("tip_range"));
     label(this.range, "netRange");
@@ -479,6 +532,7 @@ export class NetworkView {
         this.status,
         this.chips,
         h("div", { class: "net-tools" }, this.filter, allPorts, exportButton),
+        this.portRow,
       ),
       h(
         "div",
@@ -575,6 +629,10 @@ export class NetworkView {
       void invoke("net_scan_stop");
       return;
     }
+    if (this.hunt?.phase === "ports") {
+      void invoke("net_ports_stop");
+      return;
+    }
     const range = this.range.value.trim().replace(/\s*[,;]\s*/g, ", ").replace(/,\s*$/, "");
     const addresses = parseRanges(range);
     if (addresses === null || addresses === "big") {
@@ -582,6 +640,23 @@ export class NetworkView {
       this.range.focus();
       return;
     }
+    const picked = this.portPick.value;
+    const spec = picked === "custom" ? this.portText.value.trim() : picked in PORT_SETS ? PORT_SETS[picked as keyof typeof PORT_SETS] : picked;
+    if (picked && portCount(spec) === null) {
+      this.error.textContent = t("netPortsInvalid");
+      this.portText.focus();
+      return;
+    }
+    if (this.ports.running) {
+      // A check of the old list: nobody is waiting for it any more.
+      void invoke("net_ports_stop");
+      Object.assign(this.ports, { id: 0, running: false, hosts: [] });
+    }
+    this.hunt = picked ? { spec, ports: portList(spec), phase: "devices", stopped: false, ended: 0 } : null;
+    this.huntAll = false;
+    this.portFilter.clear();
+    this.allPortChips = false;
+    this.seenOpen.clear();
     this.range.value = range;
     this.error.textContent = "";
     this.devices.clear();
@@ -598,9 +673,10 @@ export class NetworkView {
     this.inventory.lastRange = range;
     this.renderAll();
     try {
-      await this.begin(this.scan, () => invoke<number>("net_scan", { addresses, services: this.services.checked }));
+      await this.begin(this.scan, () => invoke<number>("net_scan", { addresses, services: this.services.checked, ports: this.hunt?.spec ?? null }));
     } catch (failure) {
       this.scan.running = false;
+      this.hunt = null;
       this.error.textContent = String(failure) === "scanSize" ? t("scanTooBig", { n: SCAN_MAX }) : String(failure);
       this.renderAll();
     }
@@ -624,6 +700,12 @@ export class NetworkView {
       this.gone = gone.filter((known) => !this.devices.has(known.ip) || keyOf(this.devices.get(known.ip)!) !== known.key);
     }
     this.persist();
+    const { hunt } = this;
+    if (hunt) {
+      const hosts = [...this.devices.keys()];
+      if (stopped || hosts.length === 0) Object.assign(hunt, { phase: "done", stopped, ended: Date.now() });
+      else void this.checkPorts(hosts, hunt.spec, true);
+    }
     for (const ip of this.devices.keys()) this.dirty.add(ip);
     this.renderAll();
   }
@@ -631,20 +713,30 @@ export class NetworkView {
   private renderStatus() {
     const found = this.devices.size;
     const { done, total, learning } = this.progress;
+    const { hunt } = this;
+    const checking = !this.scan.running && this.ports.running && (this.ports.hosts.length > 1 || hunt?.phase === "ports");
+    const percent = this.ports.total ? Math.round((this.ports.done / this.ports.total) * 100) : 0;
+    const busy = this.scan.running || hunt?.phase === "ports";
     this.go.replaceChildren(
-      h("i", { class: "glyph" }, this.scan.running ? glyph.stop : glyph.search),
-      h("span", {}, t(this.scan.running ? "scanStop" : "netScan")),
+      h("i", { class: "glyph" }, busy ? glyph.stop : glyph.search),
+      h("span", {}, t(busy ? "scanStop" : "netScan")),
     );
-    this.range.disabled = this.scan.running;
-    this.pick.disabled = this.scan.running;
-    this.bar.hidden = !this.scan.running;
+    for (const field of [this.range, this.pick, this.portPick, this.portText]) field.disabled = busy;
+    this.bar.hidden = !this.scan.running && !checking;
     const fill = this.bar.firstElementChild as HTMLElement;
-    fill.style.width = `${total ? Math.round((done / total) * 100) : 0}%`;
+    fill.style.width = `${checking ? percent : total ? Math.round((done / total) * 100) : 0}%`;
     this.bar.classList.toggle("learning", this.scan.running && done >= total);
     if (this.scan.running) {
       const parts = [t("netProgress", { done, total, found })];
       if (learning > 0) parts.push(t("netLearning", { n: learning }));
       this.status.textContent = parts.join(" · ");
+    } else if (checking) {
+      const parts = [t("netPortsAllProgress", { percent, n: this.ports.hosts.length })];
+      if (hunt?.phase === "ports") parts.push(t("huntSoFar", { n: this.huntCount() }));
+      this.status.textContent = parts.join(" · ");
+    } else if (hunt?.phase === "done") {
+      const seconds = Math.max(1, Math.round((hunt.ended - this.scan.started) / 1000));
+      this.status.textContent = t(hunt.stopped ? "huntStopped" : "huntDone", { n: this.huntCount(), total: found, seconds });
     } else if (this.scan.ended) {
       const seconds = Math.max(1, Math.round((this.scan.ended - this.scan.started) / 1000));
       this.status.textContent = t("netDone", { found, seconds });
@@ -700,8 +792,23 @@ export class NetworkView {
   }
 
   private openPorts(device: Device): number[] {
-    const report = this.reports.get(device.ip);
-    return [...new Set([...device.services, ...(report?.open ?? [])])].sort((a, b) => a - b);
+    return [...new Set([...device.services, ...(this.seenOpen.get(device.ip) ?? [])])].sort((a, b) => a - b);
+  }
+
+  /** The open ports the current port search is about; all of them without one. */
+  private hits(device: Device): number[] {
+    const wanted = this.hunt?.ports;
+    const open = this.openPorts(device);
+    return wanted ? open.filter((port) => wanted.has(port)) : open;
+  }
+
+  private huntCount() {
+    return [...this.devices.values()].filter((d) => this.hits(d).length > 0).length;
+  }
+
+  /** Whether the port search hides this device. */
+  private huntedOut(device: Device) {
+    return this.hunt !== null && !this.huntAll && this.hits(device).length === 0;
   }
 
   private known(device: Device): Known | undefined {
@@ -714,7 +821,56 @@ export class NetworkView {
 
   private visible(): Device[] {
     const kinds = (d: Device) => [kindName(this.guess(d).kind), this.known(d)?.comment ?? ""];
-    return [...this.devices.values()].filter((d) => matches(d, this.query, kinds(d)));
+    return [...this.devices.values()].filter((d) => {
+      if (this.huntedOut(d)) return false;
+      const open = this.openPorts(d);
+      if (this.portFilter.size > 0 && !open.some((port) => this.portFilter.has(port))) return false;
+      return matches(d, this.query, kinds(d), open);
+    });
+  }
+
+  /** A short name for a port: "RDP", or what the app calls the service. */
+  private portName(port: number): string {
+    const badge = BADGES.find(([p]) => p === port)?.[1];
+    if (badge) return text(badge);
+    for (const report of this.reports.values()) if (report.services[port]) return report.services[port]!;
+    return "";
+  }
+
+  /** The ports open in the list, each one a filter. */
+  private renderPortRow() {
+    const lists = [...this.devices.values()].filter((d) => !this.huntedOut(d)).map((d) => this.hits(d));
+    const counts = tallyPorts(lists);
+    this.portRow.hidden = this.devices.size === 0 || (counts.length === 0 && !this.hunt);
+    if (this.portRow.hidden) return;
+    const focused = this.portRow.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.chip : undefined;
+    const chip = (id: string, on: boolean | null, run: () => void, ...content: (Node | string)[]) => {
+      const made = h("button", { type: "button", class: `port-chip${on ? " on" : ""}`, "data-chip": id, click: () => { run(); this.renderTable(true); } }, ...content);
+      if (on !== null) made.setAttribute("aria-pressed", String(on));
+      return made;
+    };
+    const chips: HTMLElement[] = [];
+    if (this.hunt) chips.push(chip("hunt", !this.huntAll, () => (this.huntAll = !this.huntAll), t("huntOnly")));
+    if (counts.length > 0) chips.push(h("span", { class: "port-row-title" }, t("huntFilter")));
+    counts.forEach(([port, devices], i) => {
+      const on = this.portFilter.has(port);
+      if (i >= PORT_CHIPS && !this.allPortChips && !on) return;
+      const name = this.portName(port);
+      const toggle = () => void (on ? this.portFilter.delete(port) : this.portFilter.add(port));
+      const made = chip(String(port), on, toggle, h("b", { class: "mono" }, String(port)), name ? h("span", {}, name) : "", h("span", { class: "count" }, String(devices)));
+      made.title = t("huntPortTip", { port, n: devices });
+      chips.push(made);
+    });
+    // A chosen port that nobody has open any more can still be turned off.
+    for (const port of this.portFilter) {
+      if (!counts.some(([p]) => p === port)) chips.push(chip(String(port), true, () => this.portFilter.delete(port), h("b", { class: "mono" }, String(port)), h("span", { class: "count" }, "0")));
+    }
+    if (counts.length > PORT_CHIPS) {
+      chips.push(chip("more", null, () => (this.allPortChips = !this.allPortChips), this.allPortChips ? t("huntFewer") : `+${counts.length - PORT_CHIPS}`));
+    }
+    if (this.portFilter.size > 0) chips.push(chip("clear", null, () => this.portFilter.clear(), t("huntClear")));
+    this.portRow.replaceChildren(...chips);
+    if (focused) this.portRow.querySelector<HTMLElement>(`[data-chip="${focused}"]`)?.focus();
   }
 
   private sortBy(column: Column) {
@@ -770,13 +926,16 @@ export class NetworkView {
       row.hidden = !shown.has(device.ip);
       rows.push(row);
     }
-    if (this.showGone) rows.push(...this.gone.filter((k) => matchesKnown(k, this.query)).map((k) => this.goneRow(k)));
+    // Who is gone has no open ports to show.
+    const byPort = this.portFilter.size > 0 || (this.hunt !== null && !this.huntAll);
+    if (this.showGone && !byPort) rows.push(...this.gone.filter((k) => matchesKnown(k, this.query)).map((k) => this.goneRow(k)));
     // Moving rows keeps their focus; only add what changed place.
     rows.forEach((row, i) => {
       if (this.body.children[i] !== row) this.body.insertBefore(row, this.body.children[i] ?? null);
     });
     while (this.body.children.length > rows.length) this.body.lastElementChild!.remove();
-    this.renderEmpty(shown.size);
+    this.renderPortRow();
+    this.renderEmpty(shown.size + (rows.length - ordered.length));
   }
 
   private fillRow(row: HTMLTableRowElement, device: Device) {
@@ -833,7 +992,7 @@ export class NetworkView {
       h("td", { class: "col-ip mono" }, device.ip, saved ? h("i", { class: "glyph saved-mark", title: t("scanSaved") }, glyph.saved) : ""),
       h("td", { class: "col-vendor" }, device.vendor ?? (device.privateMac ? t("netPrivateMac") : device.mac ? "—" : "")),
       h("td", { class: "col-mac mono" }, device.mac ?? "—"),
-      h("td", { class: "col-ports" }, ...this.badges(ports), report && !report.done ? h("span", { class: "spinner", title: t("netPortsRunning") }) : ""),
+      h("td", { class: "col-ports" }, ...(this.hunt || this.portFilter.size > 0 ? this.numberBadges(this.hits(device)) : this.badges(ports)), report && !report.done ? h("span", { class: "spinner", title: t("netPortsRunning") }) : ""),
       h("td", { class: "col-ms" }, device.ms === null ? "—" : replyTime(device.ms)),
       h("td", { class: "fav" }, favorite),
     );
@@ -848,6 +1007,17 @@ export class NetworkView {
     const tags = labels.slice(0, 4).map((l) => h("span", { class: "badge" }, l));
     const more = labels.length - 4 + rest;
     if (more > 0) tags.push(h("span", { class: "badge more" }, `+${more}`));
+    return tags;
+  }
+
+  /** Ports by number, when the list is about ports. */
+  private numberBadges(ports: number[]): HTMLElement[] {
+    const max = 6;
+    const first = [...ports].sort((a, b) => Number(this.portFilter.has(b)) - Number(this.portFilter.has(a)) || a - b);
+    const tags = first.slice(0, max).map((port) =>
+      h("span", { class: `badge${this.portFilter.has(port) ? " hit" : ""}` }, h("b", { class: "mono" }, String(port)), ` ${this.portName(port)}`),
+    );
+    if (first.length > max) tags.push(h("span", { class: "badge more" }, `+${first.length - max}`));
     return tags;
   }
 
@@ -875,12 +1045,18 @@ export class NetworkView {
   }
 
   private renderEmpty(shown: number) {
-    const hasRows = shown > 0 || (this.showGone && this.gone.length > 0);
+    const hasRows = shown > 0;
     this.empty.hidden = hasRows;
     if (hasRows) return;
-    if (this.scan.running) {
-      this.empty.replaceChildren(h("div", { class: "radar" }), h("p", {}, t("netSearching")));
-    } else if (this.query && this.devices.size > 0) {
+    const filtered = this.query !== "" || this.portFilter.size > 0;
+    if (this.scan.running || this.hunt?.phase === "ports") {
+      this.empty.replaceChildren(h("div", { class: "radar" }), h("p", {}, t(this.hunt ? "huntSearching" : "netSearching")));
+    } else if (this.hunt && !filtered && this.devices.size > 0) {
+      this.empty.replaceChildren(
+        h("p", {}, t(this.hunt.stopped ? "huntNobodyStopped" : "huntNobody", { n: this.devices.size })),
+        h("button", { type: "button", class: "outlined", click: () => { this.huntAll = true; this.renderTable(true); } }, t("huntShowAll")),
+      );
+    } else if (filtered && this.devices.size > 0) {
       this.empty.replaceChildren(h("p", {}, t("netNoMatch")));
     } else if (this.scan.ended) {
       this.empty.replaceChildren(h("p", {}, t("netNothing")));
@@ -1227,8 +1403,13 @@ export class NetworkView {
     return null;
   }
 
-  private async checkPorts(hosts: string[], spec: string) {
-    if (this.ports.running) await invoke("net_ports_stop");
+  private async checkPorts(hosts: string[], spec: string, hunting = false) {
+    if (this.ports.running) {
+      // Its end will not be heard once another check starts.
+      void invoke("net_ports_stop");
+      this.onPortsEnd(true);
+    }
+    if (hunting) this.hunt!.phase = "ports";
     for (const ip of hosts) {
       this.reports.set(ip, { spec, open: [], closed: [], filtered: [], services: {}, details: {}, done: false, at: Date.now() });
       this.dirty.add(ip);
@@ -1241,6 +1422,7 @@ export class NetworkView {
       await this.begin(this.ports, () => invoke<number>("net_ports", { hosts, spec }));
     } catch (failure) {
       this.ports.running = false;
+      if (hunting && this.hunt) Object.assign(this.hunt, { phase: "done", stopped: true, ended: Date.now() });
       for (const ip of hosts) this.reports.delete(ip);
       this.host.notify(String(failure) === "portsInvalid" ? t("netPortsInvalid") : String(failure), "bad");
       this.renderAll();
@@ -1272,6 +1454,7 @@ export class NetworkView {
     if (!report) return;
     if (!report.open.includes(port)) report.open = [...report.open, port].sort((a, b) => a - b);
     report.services[port] = service;
+    this.seenOpen.set(ip, (this.seenOpen.get(ip) ?? new Set()).add(port));
     this.dirty.add(ip);
     this.schedule();
     if (this.selected === ip) this.renderDetail();
@@ -1281,6 +1464,9 @@ export class NetworkView {
     const report = this.reports.get(ip);
     if (!report) return;
     Object.assign(report, { open, closed, filtered, done: true });
+    for (const port of this.seenOpen.get(ip) ?? []) {
+      if (closed.some(([first, last]) => port >= first && port <= last)) this.seenOpen.get(ip)!.delete(port);
+    }
     this.dirty.add(ip);
     this.schedule();
     if (this.selected === ip) {
@@ -1296,8 +1482,9 @@ export class NetworkView {
     if (this.selected === ip) this.renderDetail();
   }
 
-  private onPortsEnd() {
+  private onPortsEnd(stopped: boolean) {
     this.ports.running = false;
+    if (this.hunt?.phase === "ports") Object.assign(this.hunt, { phase: "done", stopped, ended: Date.now() });
     for (const ip of this.ports.hosts) {
       const report = this.reports.get(ip);
       // A stopped check keeps what it found.
@@ -1311,13 +1498,7 @@ export class NetworkView {
   }
 
   private renderPortsProgress() {
-    const running = this.ports.running && this.ports.hosts.length > 1;
-    if (running) {
-      const percent = this.ports.total ? Math.round((this.ports.done / this.ports.total) * 100) : 0;
-      this.status.textContent = t("netPortsAllProgress", { percent, n: this.ports.hosts.length });
-    } else if (!this.scan.running) {
-      this.renderStatus();
-    }
+    this.renderStatus();
     if (this.selected && this.ports.hosts.includes(this.selected)) {
       const bar = this.detail.querySelector<HTMLElement>(".net-ports .net-progress span");
       const note = this.detail.querySelector<HTMLElement>(".ports-progress");

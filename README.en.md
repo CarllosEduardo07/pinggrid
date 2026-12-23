@@ -35,8 +35,11 @@ Is the internet down, or just the server? Instead of a black window for every `p
 - **Tells who is who:** name, owner (when the device announces it), MAC, maker, model and type.
 - **Finds the ranges for you**, including those of a VPN or a modem in front of the router.
 - **Ports in use, free and silent**, with the service behind each. No administrator rights needed.
+- **Who has a port open:** pick the range and the ports (remote access, sites, cameras, databases or your own) and see only the devices with one of them open. Then filter the list by port with one click.
 - **One click to open** a site, remote desktop or shared folders, and to wake PCs over the network.
 - **Compares with the last search** and marks what is new and what is gone.
+
+![Search for remote access ports, with port filters and only the devices that have one open](docs/portas.png)
 
 ### History
 

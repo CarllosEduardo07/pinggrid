@@ -77,7 +77,13 @@ pub struct Device {
 pub struct Options {
     /// Look at the usual service ports and web pages too.
     pub services: bool,
+    /// Ports being searched for: a device that answers only on one of them
+    /// is found too.
+    pub knock: Vec<u16>,
 }
+
+/// Longer lists of ports are not tried on addresses that look empty.
+const KNOCK_MAX: usize = 32;
 
 fn spawn_small<'scope>(scope: &'scope thread::Scope<'scope, '_>, job: impl FnOnce() + Send + 'scope) {
     let _ = thread::Builder::new().stack_size(SMALL_STACK).spawn_scoped(scope, job);
@@ -157,10 +163,14 @@ impl Scan<'_> {
         let echo = ping::echo(IpAddr::V4(ip), if mac.is_some() { 700 } else { 1000 });
         let answered = echo.kind == Kind::Ok && echo.from == Some(IpAddr::V4(ip));
         let mut alive = mac.is_some() || answered;
-        if !alive && self.options.services {
+        if !alive && (self.options.services || !self.options.knock.is_empty()) {
             // Windows computers elsewhere drop pings but answer on TCP.
-            let targets: Vec<SocketAddr> = [445, 80, 443, 22, 3389, 139].iter().map(|&p| (ip, p).into()).collect();
-            ports::scan(&targets, 900, targets.len(), self.keep_going, &mut |_, state, _| {
+            let mut list = vec![445, 80, 443, 22, 3389, 139];
+            if self.options.knock.len() <= KNOCK_MAX {
+                list.extend(self.options.knock.iter().filter(|p| !list.contains(p)).copied().collect::<Vec<u16>>());
+            }
+            let targets: Vec<SocketAddr> = list.iter().map(|&p| (ip, p).into()).collect();
+            ports::scan(&targets, 900, 16, self.keep_going, &mut |_, state, _| {
                 alive |= state != State::Filtered;
             });
         }
@@ -359,7 +369,7 @@ mod tests {
         let seen = Mutex::new(Vec::new());
         run(
             &[network.ip, Ipv4Addr::new(192, 0, 2, 1)],
-            Options { services: false },
+            Options { services: false, knock: vec![] },
             &|| true,
             &|device| seen.lock().unwrap().push(device.clone()),
             &|_, _, _| {},
@@ -383,7 +393,7 @@ mod tests {
         let first_pass = Mutex::new(None);
         run(
             &addresses,
-            Options { services: true },
+            Options { services: true, knock: vec![] },
             &|| true,
             &|device| {
                 devices.lock().unwrap().insert(device.ip.clone(), device.clone());
