@@ -5,7 +5,7 @@ import { clock, date, duration, fitFor, lineText, msOrDash, percent, replyTime, 
 import { t, type Key } from "./i18n.ts";
 import { fileOf } from "./pinglog.ts";
 import { dayOf } from "./records.ts";
-import { cardOf } from "./sources.ts";
+import { cardOf, crossesRanges } from "./sources.ts";
 import { Spark } from "./spark.ts";
 import type { Line } from "./types.ts";
 
@@ -39,6 +39,8 @@ export interface PaneActions {
   clear(): void;
   keep(): void;
   trace(): void;
+  /** Sends the ping through the router, or straight again. */
+  detour(on: boolean): void;
   mute(): void;
   /** Opens the menu about saving to files, under the button. */
   log(button: HTMLElement): void;
@@ -87,6 +89,11 @@ export class Pane {
   private own: string | null = null;
   /** The one the terminal already shows. */
   private notedOwn: string | null = null;
+  /** The router a route made just for this target goes through. */
+  private router: string | null = null;
+  /** Whether answers seem lost between two ranges, which the app can fix. */
+  private lostBetween = false;
+  private fixing = false;
   /** The folder of the text files, or null when lines are not saved. */
   private logFolder: string | null = null;
   private day = "";
@@ -101,6 +108,8 @@ export class Pane {
   private spacer = h("div", {}, this.rows);
   private term = h("div", { class: "term", tabindex: 0 }, this.spacer);
   private tail: HTMLButtonElement;
+  private fix: HTMLButtonElement;
+  private routerBadge: HTMLButtonElement;
   private stats = h("div", { class: "stats" });
   private failureText = h("span");
   private failureNav: HTMLElement;
@@ -129,6 +138,8 @@ export class Pane {
       down: iconButton("down", () => this.step(1)),
     };
     this.tail = h("button", { class: "tail", type: "button", hidden: true, click: () => this.follow() });
+    this.fix = h("button", { class: "fix", type: "button", hidden: true, click: () => actions.detour(true) });
+    this.routerBadge = h("button", { class: "router-badge", type: "button", hidden: true, click: () => actions.detour(false) });
     this.failureNav = h("div", { class: "failure-nav", hidden: true }, this.failureText, this.buttons.up, this.buttons.down);
     this.handle = h(
       "header",
@@ -151,7 +162,7 @@ export class Pane {
           this.buttons.close,
         ),
       ),
-      h("div", { class: "way" }, this.from, this.subtitle, this.badge, this.muteBadge),
+      h("div", { class: "way" }, this.from, this.subtitle, this.badge, this.routerBadge, this.muteBadge),
       this.spark.el,
     );
     this.handle.addEventListener("dblclick", (e) => {
@@ -161,7 +172,7 @@ export class Pane {
       "section",
       { class: "pane", "data-state": "wait", "data-address": address },
       this.handle,
-      h("div", { class: "screen" }, this.term, this.tail),
+      h("div", { class: "screen" }, this.term, this.tail, this.fix),
       h("footer", {}, this.stats, this.failureNav, this.notSaved, this.buttons.log, this.buttons.keep, this.buttons.clear),
     );
     this.term.addEventListener("scroll", () => {
@@ -222,6 +233,7 @@ export class Pane {
     this.named = name !== null;
     this.title.textContent = name ?? splitSource(this.address).base;
     this.renderWay();
+    this.renderRouter();
     this.renderLog();
     this.el.setAttribute("aria-label", name ?? this.address);
     this.buttons.save.hidden = name !== null;
@@ -272,6 +284,33 @@ export class Pane {
     if (ip === this.notedOwn) return this.schedule();
     this.notedOwn = ip;
     this.add({ note: "lineOwn", ts: Date.now(), ip });
+  }
+
+  /** The address being pinged, once known. */
+  get targetIp() {
+    return this.ip;
+  }
+
+  /** The router a route made just for this target goes through, or null. */
+  setRouter(router: string | null) {
+    this.router = router;
+    this.renderRouter();
+  }
+
+  /** While Windows asks for permission and the new way is tested. */
+  setFixing(fixing: boolean) {
+    this.fixing = fixing;
+    this.renderRouter();
+  }
+
+  private renderRouter() {
+    this.fix.hidden = !this.lostBetween || this.router !== null;
+    this.fix.disabled = this.fixing;
+    this.fix.textContent = t(this.fixing ? "fixingRoute" : "fixRoute");
+    this.routerBadge.hidden = this.router === null;
+    this.routerBadge.disabled = this.fixing;
+    this.routerBadge.textContent = t("routerBadge");
+    if (this.router !== null) tip(this.routerBadge, t("routerBadgeTip", { router: this.router }));
   }
 
   /** Where the lines are being saved, or null when they are not. */
@@ -357,6 +396,10 @@ export class Pane {
     this.outcomes.push(line.kind === "ok");
     if (this.outcomes.length > LOSS_WINDOW) this.outcomes.shift();
     if (line.kind === "ok") {
+      if (this.lostBetween) {
+        this.lostBetween = false;
+        this.renderRouter();
+      }
       this.replies += 1;
       this.total += line.ms;
       this.min = Math.min(this.min, line.ms);
@@ -370,6 +413,7 @@ export class Pane {
       if (line.kind === "net" && this.failingSince === null && splitSource(this.address).source !== null) {
         this.add({ note: "lineNoWay", ts: line.ts });
       }
+      if (line.kind === "timeout" && this.failingSince === null) this.explainTimeout(line.ts);
       this.lost += 1;
       this.last = null;
       this.recent = [];
@@ -381,6 +425,18 @@ export class Pane {
       }
     }
     this.add({ line });
+  }
+
+  /** Says why a target that never answered may be silent: the answer gets lost between two ranges. */
+  private explainTimeout(ts: number) {
+    const { source } = splitSource(this.address);
+    if (this.replies > 0 || this.router !== null || source === null || this.ip === null) return;
+    if (!crossesRanges(source, this.ip)) return;
+    this.lostBetween = true;
+    this.renderRouter();
+    this.add({ note: "lineOtherRange", ts });
+    this.add({ note: "lineOtherRangeWhy", ts });
+    this.add({ note: "lineOtherRangeFix", ts });
   }
 
   /** Average of the latest replies, or null while there are too few. */
@@ -451,6 +507,8 @@ export class Pane {
     this.recent = [];
     this.outcomes = [];
     this.ip = null;
+    this.lostBetween = false;
+    this.renderRouter();
     this.notedOwn = null;
     this.day = "";
     this.sent = this.lost = this.failureCount = this.replies = this.total = this.max = 0;

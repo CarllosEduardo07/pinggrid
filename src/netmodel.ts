@@ -55,6 +55,23 @@ export interface Network {
   mac: string | null;
 }
 
+/**
+ * The network a target belongs to, when the chosen address to leave from is
+ * in another range of the same card. Windows then sends the ping straight to
+ * the target, but the answer comes back through the router, which may drop it
+ * because it never saw the question. Null when that is not the case.
+ */
+export function otherRangeOf(networks: Network[], source: string, target: string): Network | null {
+  if (!/^[\d.]+$/.test(target)) return null;
+  const inside = (n: Network) => {
+    const size = 2 ** (32 - n.prefix);
+    return Math.floor(toNumber(n.ip) / size) === Math.floor(toNumber(target) / size);
+  };
+  const from = networks.find((n) => n.ip === source);
+  if (!from || inside(from)) return null;
+  return networks.find((n) => n.index === from.index && inside(n)) ?? null;
+}
+
 /** Another network the app found (net::detect::Found). */
 export interface FoundRange {
   range: string;

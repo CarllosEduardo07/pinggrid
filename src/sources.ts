@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { isWeb } from "./address.ts";
 import { h } from "./dom.ts";
 import { t } from "./i18n.ts";
-import type { Network } from "./netmodel.ts";
+import { otherRangeOf, type Network } from "./netmodel.ts";
 
 /** This computer's connected networks, the one with internet first. */
 let networks: Network[] = [];
@@ -24,6 +24,9 @@ export function cardOf(ip: string | null): string | null {
   const network = networks.find((n) => n.ip === ip);
   return network ? nameOf(network) : null;
 }
+
+/** Whether a ping leaves from one range of a card to reach another range of the same card. */
+export const crossesRanges = (source: string, target: string) => otherRangeOf(networks, source, target) !== null;
 
 /** Fills a list with "automatic", in the given words, and this computer's addresses, keeping the choice. */
 export function fillSources(select: HTMLSelectElement, chosen: string, automatic = t("sourceAuto")) {

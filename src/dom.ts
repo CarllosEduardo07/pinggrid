@@ -110,13 +110,14 @@ export function modal(title: string, content: HTMLElement): HTMLDialogElement {
   return dialog;
 }
 
+/** Asks before doing something. Each line of `text` becomes a paragraph. */
 export function confirmModal(title: string, text: string, action: string, onConfirm: () => void) {
   const dialog = modal(
     title,
     h(
       "div",
-      {},
-      h("p", {}, text),
+      { class: "ask" },
+      ...text.split("\n").map((line) => h("p", {}, line)),
       h(
         "div",
         { class: "actions" },

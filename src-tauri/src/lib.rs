@@ -362,6 +362,26 @@ fn net_networks() -> Vec<net::adapters::Network> {
     net::adapters::list()
 }
 
+/// The router a target goes through, when there is a route just for it.
+#[tauri::command]
+fn detour_of(ip: String) -> Option<String> {
+    net::detour::router_of(ip.parse().ok()?).map(|router| router.to_string())
+}
+
+/// Sends a target through the router of the range the ping leaves from.
+/// Windows asks the user for permission.
+#[tauri::command]
+async fn detour_add(ip: String, port: Option<u16>, source: String) -> Result<&'static str, String> {
+    let (ip, source) = (ip.parse().map_err(text)?, source.parse().map_err(text)?);
+    tauri::async_runtime::spawn_blocking(move || net::detour::ask_add(ip, port, source)).await.map_err(text)
+}
+
+#[tauri::command]
+async fn detour_remove(ip: String) -> Result<&'static str, String> {
+    let ip = ip.parse().map_err(text)?;
+    tauri::async_runtime::spawn_blocking(move || net::detour::ask_remove(ip)).await.map_err(text)
+}
+
 /// Other networks this computer reaches: a modem's, routes, usual routers.
 #[tauri::command]
 async fn net_detect() -> Result<Vec<net::detect::Found>, String> {
@@ -1001,6 +1021,11 @@ fn sink_for(
     })
 }
 
+/// Runs only the change of route when started with `--detour`, and returns its exit code.
+pub fn run_detour() -> Option<i32> {
+    net::detour::run_from(&std::env::args().skip(1).collect::<Vec<_>>())
+}
+
 pub fn run() {
     tauri::Builder::default()
         // Two copies would overwrite each other's files, so focus the first.
@@ -1115,6 +1140,9 @@ pub fn run() {
             fit_mini,
             show_main,
             net_networks,
+            detour_of,
+            detour_add,
+            detour_remove,
             net_detect,
             net_scan,
             net_scan_stop,

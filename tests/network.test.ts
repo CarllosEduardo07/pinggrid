@@ -7,6 +7,7 @@ import {
   countPorts,
   matches,
   nameOf,
+  otherRangeOf,
   ownerNameOf,
   PORT_SETS,
   portCount,
@@ -19,6 +20,7 @@ import {
   toCsv,
   toHtml,
   type Device,
+  type Network,
 } from "../src/netmodel.ts";
 
 const device = (over: Partial<Device>): Device => ({
@@ -198,4 +200,20 @@ test("tells laptops, tablets, TVs, speakers and access points apart", () => {
   assert.equal(classify(device({ vendor: "TP-Link Systems", services: [80] })).kind, "wifi");
   assert.equal(classify(device({ vendor: "TP-Link Systems" })).kind, "network");
   assert.equal(classify(device({ vendor: "Nintendo Co.,Ltd" })).kind, "console");
+});
+
+test("tells when a ping crosses two ranges of the same card", () => {
+  const network = (ip: string, prefix: number, index: number): Network => ({
+    name: "", description: "", kind: "ethernet", index, ip, prefix, gateway: null, mac: null,
+  });
+  const networks = [network("172.20.10.50", 24, 18), network("172.20.9.60", 23, 18), network("192.168.56.1", 24, 9)];
+  const better = (source: string, target: string) => otherRangeOf(networks, source, target)?.ip ?? null;
+  assert.equal(better("172.20.9.60", "172.20.10.70"), "172.20.10.50");
+  assert.equal(better("172.20.10.50", "172.20.8.17"), "172.20.9.60");
+  // The same range, the internet, another card and an address no longer here.
+  assert.equal(better("172.20.9.60", "172.20.8.17"), null);
+  assert.equal(better("172.20.9.60", "8.8.8.8"), null);
+  assert.equal(better("192.168.56.1", "172.20.10.70"), null);
+  assert.equal(better("172.20.7.7", "172.20.10.70"), null);
+  assert.equal(better("172.20.9.60", "fe80::1"), null);
 });

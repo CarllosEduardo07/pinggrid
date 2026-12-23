@@ -22,6 +22,9 @@ Is the internet down, or just the server? Instead of a black window for every `p
 
 - **IP, name, port or website.** Type `8.8.8.8`, `server:3389` or `https://site.com`. Pasting `ping 10.0.0.1 -t` works too.
 - **Choose which network to leave from.** Fibre and 4G, a VPN, several subnets? Ping the same target through all of them at once and compare. The top of each pane shows **your IP → target**.
+- **Fixes pings between two ranges on the same card.** When the answer gets lost on the way, **Fix** sends the target's traffic through the router and tests it. It is not automatic for two reasons:
+  - **Permission:** Windows only lets an administrator change the route. Without that password, it cannot be fixed.
+  - **Safety:** the route applies to every program on the computer and may drop an open connection to the target. That is why the app asks first.
 - **Alerts** for outages, slow replies and packet loss, with a sound and a Windows notification. Mute an address during maintenance.
 - **Route to the target**, with the name of each router on the way.
 - **Goes on behind a locked screen** and keeps the computer awake while there are pings.

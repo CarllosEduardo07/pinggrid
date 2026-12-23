@@ -22,6 +22,9 @@ A internet caiu, ou foi só o servidor? Em vez de abrir uma janela preta para ca
 
 - **IP, nome, porta ou site.** Digite `8.8.8.8`, `servidor:3389` ou `https://site.com`. Colar `ping 10.0.0.1 -t` também funciona.
 - **Escolha por qual rede sair.** Computador com fibra e 4G, VPN ou várias faixas? Pingue o mesmo destino por todas ao mesmo tempo e compare. O topo do painel mostra **Seu IP → destino**.
+- **Corrige o ping entre duas faixas da mesma placa.** Quando a resposta se perde no caminho, o botão **Corrigir** passa o destino pelo roteador e testa. Não é automático por dois motivos:
+  - **Permissão:** o Windows só deixa mudar a rota como administrador. Quem não tem essa senha não consegue corrigir.
+  - **Segurança:** a rota vale para todos os programas do computador e pode derrubar uma conexão aberta com o destino. Por isso o app pergunta antes.
 - **Avisos.** Queda, lentidão e perda de pacotes, com som e notificação do Windows. Dá para silenciar um endereço durante uma manutenção.
 - **Rota até o destino**, com o nome de cada equipamento no caminho.
 - **Continua com a tela bloqueada** e não deixa o computador dormir enquanto há pings.

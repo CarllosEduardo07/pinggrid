@@ -1,10 +1,12 @@
 //! The network view: finds the devices of a network, names them, and checks
-//! their ports. Everything runs without administrator rights or extra drivers.
+//! their ports. Everything runs without administrator rights or extra drivers,
+//! except `detour`, which asks for them.
 
 pub mod adapters;
 pub mod arp;
 pub mod bonjour;
 pub mod detect;
+pub mod detour;
 pub mod discover;
 pub mod names;
 pub mod nmap;

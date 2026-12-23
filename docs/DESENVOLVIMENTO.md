@@ -42,6 +42,15 @@ A busca de portas da tela Rede tem duas etapas:
 
 Os grupos prontos (acesso remoto, sites, câmeras e outros) ficam em `PORT_SETS`, e o filtro `porta:3389` fica em `matches`, os dois em `src/netmodel.ts`.
 
+### Botão Corrigir
+
+Com duas faixas na mesma placa, o pedido vai direto ao destino e a resposta volta pelo roteador, que pode descartá-la. O botão cria uma rota só para aquele endereço, pelo roteador, e testa. Se não resolver, desfaz.
+
+Não é automático por dois motivos:
+
+- **Permissão:** o Windows só deixa mudar a rota como administrador. Quem não tem essa senha não consegue corrigir.
+- **Segurança:** a rota vale para todos os programas do computador e pode derrubar uma conexão aberta com o destino. Por isso o app pergunta antes.
+
 ## Onde fica cada coisa
 
 | Pasta | Conteúdo |
@@ -49,6 +58,7 @@ Os grupos prontos (acesso remoto, sites, câmeras e outros) ficam em `PORT_SETS`
 | `src-tauri/src/ping.rs` | Ping pela API ICMP do Windows, teste de porta TCP, nome DNS |
 | `src-tauri/src/web.rs` | Teste de site pelo WinHTTP do Windows |
 | `src-tauri/src/net/` | Tela Rede: placas de rede, outras faixas (rotas, VPN, modem), ARP, nomes (NetBIOS, mDNS, Bonjour), UPnP, portas, pastas, Wake-on-LAN, Nmap |
+| `src-tauri/src/net/detour.rs` | Botão Corrigir: rota pelo roteador entre duas faixas da mesma placa. Reabre o app como administrador com `--detour` |
 | `src-tauri/data/oui.txt` | Fabricantes por MAC, da lista pública do IEEE |
 | `src-tauri/src/trace.rs` | Rastrear rota |
 | `src-tauri/src/monitor.rs` | Um laço de ping por endereço, cada um em sua thread |

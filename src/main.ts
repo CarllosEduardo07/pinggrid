@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { parseAddress, splitSource, withSource } from "./address.ts";
+import { parseAddress, splitPort, splitSource, withSource } from "./address.ts";
 import { beep, notifySystem, setupEvents, toast, translateEvents } from "./alerts.ts";
 import { colorOf, rowHeight, textSizeOf, textSizes } from "./appearance.ts";
 import {
@@ -204,6 +204,7 @@ function createPane(address: string) {
       refresh();
     },
     trace: () => routeDialog(address, savedName(address) ?? address),
+    detour: (on) => askDetour(address, on),
     mute: () => openMute(address),
     log: (button) => openLogMenu(address, button),
   });
@@ -214,6 +215,34 @@ function createPane(address: string) {
   bindDrag(pane);
   panes.set(address, pane);
   startPing(address);
+}
+
+/** Shows, on every pane of a target, whether a route sends it through a router. */
+async function showRouter(ip: string): Promise<string | null> {
+  const router = await invoke<string | null>("detour_of", { ip }).catch(() => null);
+  for (const pane of panes.values()) if (pane.targetIp === ip) pane.setRouter(router);
+  return router;
+}
+
+/** Asks before sending a target through the router, or straight again. */
+function askDetour(address: string, on: boolean) {
+  const pane = panes.get(address);
+  const ip = pane?.targetIp;
+  if (!pane || !ip) return;
+  const change = async () => {
+    pane.setFixing(true);
+    const args = on ? { ip, port: splitPort(address).port, source: splitSource(address).source } : { ip };
+    const result = await invoke<string>(on ? "detour_add" : "detour_remove", args).catch(() => "failed");
+    pane.setFixing(false);
+    const router = await showRouter(ip);
+    if (result === "denied") toast({ title: t("fixRouteDenied"), text: t("fixRouteDeniedText"), tone: "warn" });
+    else if (result === "nohelp") toast({ title: t("fixRouteNoHelp", { ip }), text: t("fixRouteNoHelpText"), tone: "warn" });
+    else if (result !== "done") toast({ title: t("fixRouteFailed", { ip }), tone: "bad" });
+    else if (on) toast({ title: t("fixRouteDone", { ip }), text: t("fixRouteDoneText", { router: router ?? "" }), tone: "good" });
+    else toast({ title: t("unfixRouteDone", { ip }), tone: "good" });
+  };
+  if (on) confirmModal(t("fixRouteTitle", { ip }), t("fixRouteText", { ip }), t("fixRoute"), () => void change());
+  else confirmModal(t("unfixRouteTitle", { ip }), t("unfixRouteText", { ip }), t("unfixRoute"), () => void change());
 }
 
 /** How long a pane stays outlined after the user picks something of it. */
@@ -934,6 +963,7 @@ async function main() {
   await Promise.all([
     listen<{ address: string; ip: string }>("resolved", ({ payload }) => {
       panes.get(payload.address)?.resolved(payload.ip);
+      void showRouter(payload.ip);
     }),
     listen<{ address: string; ip: string }>("local", ({ payload }) => {
       panes.get(payload.address)?.leavesFrom(payload.ip);
