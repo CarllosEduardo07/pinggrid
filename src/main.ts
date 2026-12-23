@@ -9,6 +9,7 @@ import {
   partsDialog,
   reportDialog,
   settingsDialog,
+  updateError,
   targetDialog,
   type DataAction,
 } from "./dialogs.ts";
@@ -38,6 +39,7 @@ let config: Config;
 let language: Language;
 /** Where files are kept on this computer. */
 let place: LogPlace;
+let version = "";
 let expanded: string | null = null;
 /** The pane being dragged to a new place. */
 let dragged: string | null = null;
@@ -224,6 +226,9 @@ async function showRouter(ip: string): Promise<string | null> {
   return router;
 }
 
+/** How each answer of `detour_add` reads in the pane. */
+const fixLines: Record<string, Key> = { done: "lineFixDone", nohelp: "lineFixNoHelp", denied: "lineFixDenied" };
+
 /** Asks before sending a target through the router, or straight again. */
 function askDetour(address: string, on: boolean) {
   const pane = panes.get(address);
@@ -231,10 +236,13 @@ function askDetour(address: string, on: boolean) {
   if (!pane || !ip) return;
   const change = async () => {
     pane.setFixing(true);
+    if (on) pane.say("lineFixing");
     const args = on ? { ip, port: splitPort(address).port, source: splitSource(address).source } : { ip };
     const result = await invoke<string>(on ? "detour_add" : "detour_remove", args).catch(() => "failed");
     pane.setFixing(false);
     const router = await showRouter(ip);
+    // In the pane too: the notice at the bottom is easy to miss.
+    if (on) pane.say(fixLines[result] ?? "lineFixFailed");
     if (result === "denied") toast({ title: t("fixRouteDenied"), text: t("fixRouteDeniedText"), tone: "warn" });
     else if (result === "nohelp") toast({ title: t("fixRouteNoHelp", { ip }), text: t("fixRouteNoHelpText"), tone: "warn" });
     else if (result !== "done") toast({ title: t("fixRouteFailed", { ip }), tone: "bad" });
@@ -827,6 +835,49 @@ function toggleHistory(show: boolean) {
   void refreshRecords();
 }
 
+/** Downloads the new version. The app closes at the end and the new one opens. */
+async function installUpdate(onPercent: (percent: number) => void) {
+  const stop = await listen<number>("update-progress", ({ payload }) => onPercent(payload));
+  try {
+    await invoke("update_install");
+  } finally {
+    stop();
+  }
+}
+
+const OFFLINE_TRIES = 5;
+
+/** Says how the update that reopened the app went. */
+function updateEnded(from: string) {
+  if (from !== version) return toast({ title: t("updateDone", { version }), tone: "good" });
+  toast({ title: t("updateFailed"), tone: "bad", action: { label: t("settings"), run: openSettings } });
+}
+
+/**
+ * Updates the app by itself when it opens. Without internet it tries again
+ * for a few minutes, as Windows may still be connecting. A version that did
+ * not install is left to the button, or every start would close the app.
+ */
+async function updateOnOpen(tries = OFFLINE_TRIES) {
+  let latest: string;
+  try {
+    const found = await invoke<{ latest: string; newer: boolean; tried: boolean }>("update_check");
+    if (!found.newer || found.tried) return;
+    latest = found.latest;
+  } catch (error) {
+    if (error === "offline" && tries > 1) setTimeout(() => void updateOnOpen(tries - 1), 60_000);
+    return;
+  }
+  // Something being typed would be lost.
+  while (document.querySelector("dialog[open]")) await new Promise((resolve) => setTimeout(resolve, 1000));
+  toast({ title: t("updateAuto", { version: latest }), text: t("updateAutoText"), tone: "warn" });
+  try {
+    await invoke("update_install");
+  } catch (error) {
+    if (error !== "offline") toast({ title: t(updateError(error)), tone: "bad", action: { label: t("settings"), run: openSettings } });
+  }
+}
+
 function openSettings() {
   if (document.querySelector("dialog[open]")) return;
   settingsDialog(
@@ -841,6 +892,7 @@ function openSettings() {
     },
     openData,
     { defaultFolder: place.defaultFolder, dataFolder: place.dataFolder, pick: pickFolder, open: () => showLog() },
+    { version, check: () => invoke("update_check"), install: installUpdate },
   );
 }
 
@@ -955,7 +1007,7 @@ function bindShell() {
 
 async function main() {
   setupEvents();
-  [config, place] = await Promise.all([invoke<Config>("load_config"), loadPlace(), refreshSources()]);
+  [config, place, version] = await Promise.all([invoke<Config>("load_config"), loadPlace(), invoke<string>("app_version"), refreshSources()]);
   applySettings();
   await reloadHistory();
   bindShell();
@@ -1002,10 +1054,14 @@ async function main() {
     }),
   ]);
 
-  if (config.settings.reopen) for (const address of config.open) if (!panes.has(address)) createPane(address);
+  const from = await invoke<string | null>("updated_from");
+  // An update closes the app by itself, so what was open always comes back.
+  if (config.settings.reopen || from) for (const address of config.open) if (!panes.has(address)) createPane(address);
   refresh();
   showMini(await invoke<boolean>("mini_open"));
   shortcutsTaken(await invoke<string[]>("shortcut_errors"));
+  if (from) updateEnded(from);
+  else void updateOnOpen();
 }
 
 void main();

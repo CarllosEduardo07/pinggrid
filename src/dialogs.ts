@@ -231,6 +231,56 @@ function folderField(current: string, tools: FolderTools) {
   return { row, get value() { return value; } };
 }
 
+/** What the settings need to update the app. */
+export interface UpdateTools {
+  version: string;
+  check(): Promise<{ latest: string; newer: boolean }>;
+  /** Ends with the app closing. Only comes back when it fails. */
+  install(onPercent: (percent: number) => void): Promise<void>;
+}
+
+/** The errors the update can give, as in update.rs. */
+const updateErrors: Record<string, Key> = {
+  offline: "updateOffline",
+  missing: "updateMissing",
+  busy: "updateBusy",
+  damaged: "updateDamaged",
+  readonly: "updateReadonly",
+};
+
+export const updateError = (error: unknown): Key => updateErrors[String(error)] ?? "updateFailed";
+
+/** One button: looks for a new version, then installs it. */
+function updateField(tools: UpdateTools) {
+  const status = h("p", { class: "update-status", role: "status" });
+  let found = false;
+  const button = h("button", { class: "primary", type: "button", click: () => void press() }, t("updateCheck"));
+  const press = async () => {
+    button.disabled = true;
+    try {
+      if (found) {
+        status.textContent = t("updateDownloading", { n: 0 });
+        await tools.install((n) => (status.textContent = n < 100 ? t("updateDownloading", { n }) : t("updateOpening")));
+        return;
+      }
+      status.textContent = t("updateChecking");
+      const { latest, newer } = await tools.check();
+      found = newer;
+      status.textContent = newer ? t("updateFound", { version: latest }) : t("updateNone");
+      if (newer) button.textContent = t("updateInstall", { version: latest });
+    } catch (error) {
+      status.textContent = t(updateError(error));
+    }
+    button.disabled = false;
+  };
+  return [
+    h("p", { class: "update-version" }, t("updateVersion"), " ", h("strong", {}, tools.version)),
+    h("p", { class: "lead" }, t("updateLead")),
+    button,
+    status,
+  ];
+}
+
 export type DataAction = "export" | "import" | "report";
 
 export function settingsDialog(
@@ -239,6 +289,7 @@ export function settingsDialog(
   onSave: (settings: Settings) => void,
   onData: (action: DataAction) => void,
   tools: FolderTools,
+  updates: UpdateTools,
 ) {
   const lang = select([["pt", "Português"], ["en", "English"]], language);
   const textSize = select(
@@ -351,6 +402,7 @@ export function settingsDialog(
           data("report", "report", "\uE8A5"),
         ),
       ]],
+      ["tabUpdate", updateField(updates)],
     ]),
     actions(() => dialog, h("button", { class: "primary" }, t("save"))),
   );

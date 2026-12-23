@@ -51,6 +51,16 @@ Não é automático por dois motivos:
 - **Permissão:** o Windows só deixa mudar a rota como administrador. Quem não tem essa senha não consegue corrigir.
 - **Segurança:** a rota vale para todos os programas do computador e pode derrubar uma conexão aberta com o destino. Por isso o app pergunta antes.
 
+### Atualização
+
+Ao abrir, ou pelo botão **Ajustes › Atualizar**, o app lê a última versão em `releases/latest` do GitHub e baixa, sem perguntar, um dos dois arquivos: o instalador (`_x64-setup.exe`), se houver um `uninstall.exe` ao lado do app, ou o portátil (`-portatil.exe`). Não mude o final desses nomes, senão quem já tem o app não consegue atualizar.
+
+O arquivo só é usado se o SHA-256 bater com o que o GitHub informa. O app salva tudo, fecha e só então a versão nova abre, depois de esperar a antiga terminar (`--updated`). No instalado, uma cópia do app na pasta temporária roda o instalador (`--install`) e abre o PingGrid de novo mesmo se a instalação falhar. Cada versão é tentada sozinha uma vez só; depois, apenas pelo botão.
+
+Toda versão publicada chega a todos os computadores na próxima vez que o app abrir. Teste bem antes de criar a tag. O repositório precisa ser público.
+
+Para testar sem publicar, use uma compilação de depuração com `PINGGRID_UPDATE_SERVER` apontando para um servidor que responda `/latest` no formato do GitHub.
+
 ## Onde fica cada coisa
 
 | Pasta | Conteúdo |
@@ -60,6 +70,7 @@ Não é automático por dois motivos:
 | `src-tauri/src/net/` | Tela Rede: placas de rede, outras faixas (rotas, VPN, modem), ARP, nomes (NetBIOS, mDNS, Bonjour), UPnP, portas, pastas, Wake-on-LAN, Nmap |
 | `src-tauri/src/net/detour.rs` | Botão Corrigir: rota pelo roteador entre duas faixas da mesma placa. Reabre o app como administrador com `--detour` |
 | `src-tauri/data/oui.txt` | Fabricantes por MAC, da lista pública do IEEE |
+| `src-tauri/src/update.rs` | Atualização: baixa, confere e troca a versão |
 | `src-tauri/src/trace.rs` | Rastrear rota |
 | `src-tauri/src/monitor.rs` | Um laço de ping por endereço, cada um em sua thread |
 | `src-tauri/src/pinglog.rs` | Salva cada ping em arquivo de texto e gera o relatório deles |

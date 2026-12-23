@@ -56,8 +56,10 @@ Is the internet down, or just the server? Instead of a black window for every `p
 
 Download the latest version from **[Releases](https://github.com/CarllosEduardo07/pinggrid/releases/latest)**:
 
-- `PingGrid_…_x64-setup.exe`: installer. No administrator rights needed. To update, quit the app from the notification area and install over it.
+- `PingGrid_…_x64-setup.exe`: installer. No administrator rights needed.
 - `PingGrid-portatil.exe`: runs without installing.
+
+After that, the app **updates itself every time it opens**: it downloads the latest version from here, checks the file, installs it and opens again with the same pings, without asking. If it is already open, use **Settings › Update**. With version 2.7.0 or older, download the new one by hand once.
 
 To build it yourself, install Node 22.18 or newer, stable Rust and the Visual Studio C++ tools, then run `npm install` and `npm run release`.
 
@@ -66,7 +68,7 @@ To build it yourself, install Node 22.18 or newer, stable Rust and the Visual St
 
 ## Your data
 
-Everything stays on your computer. PingGrid has no account and no telemetry.
+Everything stays on your computer. PingGrid has no account and no telemetry, and only asks GitHub for its latest version when it opens, without sending any of your data.
 
 | What | Where |
 | --- | --- |

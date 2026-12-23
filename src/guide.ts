@@ -55,6 +55,7 @@ const pt: Section[] = [
   ["Windows", [
     ["Bandeja do relógio", "Fechar a janela deixa o PingGrid rodando perto do relógio. O botão direito mostra os pings ao vivo, pausa todos e abre as configurações."],
     ["Tela bloqueada", "Os pings continuam com a tela bloqueada, e o computador não dorme enquanto há pings. Mude em Configurações › Windows."],
+    ["Atualização automática", "Toda vez que abre, o app procura a versão mais nova no GitHub, instala e abre de novo com os mesmos pings. Serve para o instalado e para o portátil. Se já estiver aberto, use o botão em Configurações › Atualizar."],
     ["Iniciar com o Windows", "Vem desligado: o PingGrid só roda quando você abre. Em Configurações › Windows. Ele começa escondido na bandeja."],
     ["Mini janela", "Uma lista pequena por cima das outras janelas, com cada ping e seu tempo. Arraste para mudar de lugar; clique numa linha para abrir o ping."],
     ["Atalhos globais", "Ctrl+Alt+P mostra ou esconde o PingGrid e Ctrl+Alt+N liga a mini janela, de qualquer programa. Mude em Configurações › Atalhos."],
@@ -116,6 +117,7 @@ const en: Section[] = [
   ["Windows", [
     ["Notification area", "Closing the window keeps PingGrid running next to the clock. Right-click shows the live pings, pauses them all and opens the settings."],
     ["Locked screen", "Pings go on behind a locked screen, and the computer stays awake while there are pings. Change it in Settings › Windows."],
+    ["Automatic updates", "Every time it opens, the app looks for the latest version on GitHub, installs it and opens again with the same pings. It works for the installed app and for the portable one. If it is already open, use the button in Settings › Update."],
     ["Start with Windows", "Off at first: PingGrid only runs when you open it. In Settings › Windows. It starts hidden in the notification area."],
     ["Mini window", "A small list above other windows with each ping and its time. Drag it to move it; click a line to open the ping."],
     ["Global shortcuts", "Ctrl+Alt+P shows or hides PingGrid and Ctrl+Alt+N turns the mini window on, from any program. Change them in Settings › Shortcuts."],

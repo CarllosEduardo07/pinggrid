@@ -297,6 +297,11 @@ export class Pane {
     this.renderRouter();
   }
 
+  /** Writes a line of the app itself among the answers. */
+  say(note: Key) {
+    this.add({ note, ts: Date.now() });
+  }
+
   /** While Windows asks for permission and the new way is tested. */
   setFixing(fixing: boolean) {
     this.fixing = fixing;

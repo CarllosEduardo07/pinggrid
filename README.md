@@ -56,8 +56,10 @@ A internet caiu, ou foi só o servidor? Em vez de abrir uma janela preta para ca
 
 Baixe a versão mais nova em **[Releases](https://github.com/CarllosEduardo07/pinggrid/releases/latest)**:
 
-- `PingGrid_…_x64-setup.exe`: instalador. Não pede administrador. Para atualizar, saia do app pela bandeja e instale por cima.
+- `PingGrid_…_x64-setup.exe`: instalador. Não pede administrador.
 - `PingGrid-portatil.exe`: abre direto, sem instalar.
+
+Depois, o app **se atualiza sozinho toda vez que abre**: baixa a versão mais nova daqui, confere o arquivo, instala e abre de novo com os mesmos pings, sem perguntar. Com o app já aberto, use **Ajustes › Atualizar**. Quem tem a versão 2.7.0 ou anterior precisa baixar a nova à mão uma vez.
 
 Para compilar você mesmo, veja o [guia de desenvolvimento](docs/DESENVOLVIMENTO.md).
 
@@ -78,7 +80,7 @@ A lista completa fica em **Ajustes › Atalhos**.
 
 ## Seus dados
 
-Tudo fica no seu computador. O PingGrid não tem conta nem telemetria.
+Tudo fica no seu computador. O PingGrid não tem conta nem telemetria, e consulta o GitHub ao abrir só para se atualizar, sem enviar nenhum dado seu.
 
 | O quê | Onde |
 | --- | --- |

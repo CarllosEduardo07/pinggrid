@@ -3615,6 +3615,15 @@ body.network-on #toggle-history {
   gap: 8px;
 }
 
+.update-version {
+  margin-bottom: 8px;
+}
+
+.update-status {
+  min-height: 1.5em;
+  margin-top: 12px;
+}
+
 .always-saved {
   margin-top: 18px;
   padding-top: 14px;

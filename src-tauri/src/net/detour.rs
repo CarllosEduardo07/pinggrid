@@ -34,6 +34,8 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// The user reads the question from Windows first, then routers are tested.
 const WAIT_MS: u32 = 180_000;
 const TRIES: usize = 4;
+/// Blocks of 256 addresses searched for the router, in a very large range.
+const MAX_BLOCKS: usize = 16;
 const TIMEOUT_MS: u32 = 1000;
 
 // What the copy with administrator rights answers, as its exit code.
@@ -55,11 +57,18 @@ fn crossing(networks: &[Network], source: Ipv4Addr, target: Ipv4Addr) -> Option<
 /// Where the router of the chosen range may be. Windows often does not know
 /// it: only one of the ranges has a gateway set. Routers usually keep the
 /// same last number in every range, or are the first or last address.
+///
+/// A range may hold several blocks of 256 addresses, and the router is in just
+/// one of them: from 172.20.8.11/23 it can be 172.20.9.254.
 fn router_guesses(from: &Network) -> Vec<Ipv4Addr> {
-    let [a, b, c, _] = from.ip.octets();
-    let mut guesses: Vec<Ipv4Addr> = from.gateway.into_iter().filter(|g| from.contains(*g)).collect();
     let last = from.gateway.map(|g| g.octets()[3]);
-    guesses.extend(last.into_iter().chain([254, 1]).map(|d| Ipv4Addr::new(a, b, c, d)));
+    let in_block = |block: u32| last.into_iter().chain([254, 1]).map(move |d| Ipv4Addr::from(block | u32::from(d)));
+    let (own, end) = (u32::from(from.ip) & !0xFF, u32::from(from.broadcast()));
+    let start = u32::from(from.ip) & u32::MAX.checked_shl(32 - u32::from(from.prefix)).unwrap_or(0);
+    let mut guesses: Vec<Ipv4Addr> = from.gateway.into_iter().filter(|g| from.contains(*g)).collect();
+    guesses.extend(in_block(own));
+    guesses.extend([start.saturating_add(1), end.saturating_sub(1)].map(Ipv4Addr::from));
+    guesses.extend((start & !0xFF..=end).step_by(256).take(MAX_BLOCKS).flat_map(in_block));
     let mut seen = Vec::new();
     guesses.retain(|ip| {
         let new = *ip != from.ip && from.contains(*ip) && *ip != from.broadcast() && !seen.contains(ip);
@@ -67,6 +76,22 @@ fn router_guesses(from: &Network) -> Vec<Ipv4Addr> {
         new
     });
     guesses
+}
+
+/// The guesses that exist on the network. All are asked at once, since an
+/// address nobody has takes seconds. The same device as the known gateway
+/// comes first: it is the router, answering in this range too.
+fn routers(from: &Network) -> Vec<Ipv4Addr> {
+    let guesses = router_guesses(from);
+    let (gateway, macs) = thread::scope(|scope| {
+        let gateway = from.gateway.map(|ip| scope.spawn(move || arp::mac_of(ip)));
+        let asked: Vec<_> = guesses.iter().map(|ip| scope.spawn(move || arp::mac_of(*ip))).collect();
+        let macs: Vec<_> = asked.into_iter().map(|thread| thread.join().ok().flatten()).collect();
+        (gateway.and_then(|thread| thread.join().ok().flatten()), macs)
+    });
+    let mut found: Vec<_> = guesses.into_iter().zip(macs).filter(|(_, mac)| mac.is_some()).collect();
+    found.sort_by_key(|(_, mac)| *mac != gateway);
+    found.into_iter().map(|(ip, _)| ip).collect()
 }
 
 fn number(ip: Ipv4Addr) -> u32 {
@@ -151,10 +176,7 @@ fn add(target: Ipv4Addr, port: Option<u16>, source: Ipv4Addr) -> i32 {
     if router_of(target).is_some() {
         return NO_HELP;
     }
-    for router in router_guesses(from) {
-        if arp::mac_of(router).is_none() {
-            continue;
-        }
+    for router in routers(from) {
         let row = trial(target, router, from.index);
         if unsafe { CreateIpForwardEntry2(&row) } != 0 {
             return FAILED;
@@ -287,11 +309,20 @@ mod tests {
     fn guesses_the_router_of_a_range() {
         let guesses = |n: Network| router_guesses(&n).iter().map(Ipv4Addr::to_string).collect::<Vec<_>>();
         // The gateway belongs to the other range: the same last number comes first.
-        assert_eq!(guesses(network("172.20.9.60", 23, 1, Some("172.20.10.253"))), ["172.20.9.253", "172.20.9.254", "172.20.9.1"]);
+        assert_eq!(
+            guesses(network("172.20.9.60", 23, 1, Some("172.20.10.253"))),
+            ["172.20.9.253", "172.20.9.254", "172.20.9.1", "172.20.8.1", "172.20.8.253", "172.20.8.254"]
+        );
         assert_eq!(guesses(network("172.20.9.60", 24, 1, Some("172.20.9.7"))), ["172.20.9.7", "172.20.9.254", "172.20.9.1"]);
         assert_eq!(guesses(network("172.20.9.1", 24, 1, None)), ["172.20.9.254"]);
-        // Never outside the range.
-        assert!(guesses(network("10.0.0.130", 28, 1, None)).is_empty());
+        // The router is in the other half of the range.
+        assert!(guesses(network("172.20.8.11", 23, 1, Some("172.20.10.254"))).contains(&"172.20.9.254".to_string()));
+        // Never outside the range: only its first and last addresses fit.
+        assert_eq!(guesses(network("10.0.0.130", 28, 1, None)), ["10.0.0.129", "10.0.0.142"]);
+        // A very large range is not searched whole, but its ends are.
+        let large = guesses(network("10.1.77.5", 8, 1, None));
+        assert!(large.len() <= 2 * MAX_BLOCKS + 4);
+        assert!(["10.1.77.254", "10.0.0.1", "10.255.255.254"].iter().all(|ip| large.contains(&ip.to_string())));
     }
 
     #[test]

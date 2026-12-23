@@ -9,6 +9,7 @@ mod trace;
 mod tracker;
 mod transfer;
 mod tray;
+mod update;
 mod web;
 
 use std::collections::HashMap;
@@ -48,6 +49,9 @@ struct App {
     tray: Arc<Tray>,
     /// The trace allowed to go on. Starting or stopping one changes it.
     trace_run: AtomicU64,
+    /// The new version, to open once this one has closed, and whether it
+    /// stays in the notification area.
+    update: Mutex<Option<(update::Ready, bool)>>,
     /// Set by "Quit", so closing the window really ends the app.
     quitting: AtomicBool,
     /// The network scan allowed to go on, as with traces.
@@ -964,6 +968,66 @@ fn apply_import(app: State<App>, parts: Parts) -> Result<Imported, String> {
     })
 }
 
+#[derive(Serialize)]
+struct Update {
+    current: String,
+    latest: String,
+    newer: bool,
+    /// Already installed once. Still newer means that it did not work.
+    tried: bool,
+}
+
+/// Holds the last version the app tried to install.
+fn tried_file(app: &App) -> PathBuf {
+    app.config_path.with_file_name("update.txt")
+}
+
+#[tauri::command]
+fn app_version(handle: AppHandle) -> String {
+    handle.package_info().version.to_string()
+}
+
+/// The version that closed to open this one, if an update did it.
+#[tauri::command]
+fn updated_from() -> Option<String> {
+    update::updated_from(&std::env::args().collect::<Vec<_>>()).map(String::from)
+}
+
+/// Asks GitHub for the latest version.
+#[tauri::command]
+async fn update_check(handle: AppHandle) -> Result<Update, String> {
+    let current = app_version(handle.clone());
+    let release = tauri::async_runtime::spawn_blocking(update::latest).await.map_err(text)??;
+    let latest = release.version().to_string();
+    let tried = std::fs::read_to_string(tried_file(&handle.state::<App>())).is_ok_and(|version| version.trim() == latest);
+    Ok(Update { newer: update::newer(&latest, &current), current, latest, tried })
+}
+
+/// Downloads the latest version, closes the app and opens the new one.
+#[tauri::command]
+async fn update_install(handle: AppHandle) -> Result<(), String> {
+    let current = app_version(handle.clone());
+    let worker = handle.clone();
+    let done = tauri::async_runtime::spawn_blocking(move || {
+        let release = update::latest()?;
+        if !update::newer(release.version(), &current) {
+            return Err("missing");
+        }
+        let ready = update::prepare(&release, &|percent| {
+            let _ = worker.emit("update-progress", percent);
+        })?;
+        Ok((ready, release.version().to_string()))
+    });
+    let (ready, latest) = done.await.map_err(text)??;
+    let app = handle.state::<App>();
+    let _ = std::fs::write(tried_file(&app), latest);
+    let hidden = main_window(&handle).is_some_and(|window| !window.is_visible().unwrap_or(true));
+    *app.update.lock().unwrap() = Some((ready, hidden));
+    app.quitting.store(true, Ordering::SeqCst);
+    handle.exit(0);
+    Ok(())
+}
+
 /// Keeps the computer awake while there are pings, so they go on behind a
 /// locked screen. The screen itself may turn off. Windows ties the request
 /// to the thread that makes it, so this one never ends.
@@ -1026,6 +1090,17 @@ pub fn run_detour() -> Option<i32> {
     net::detour::run_from(&std::env::args().skip(1).collect::<Vec<_>>())
 }
 
+/// Runs before the app looks for another copy of itself. Waits for the version
+/// this one replaces, or runs the installer, which returns true.
+pub fn run_update() -> bool {
+    let args = std::env::args().skip(1).collect::<Vec<_>>();
+    if update::install_from(&args) {
+        return true;
+    }
+    update::finish(&args);
+    false
+}
+
 pub fn run() {
     tauri::Builder::default()
         // Two copies would overwrite each other's files, so focus the first.
@@ -1068,6 +1143,7 @@ pub fn run() {
                 import: Mutex::default(),
                 tray,
                 trace_run: AtomicU64::new(0),
+                update: Mutex::default(),
                 quitting: AtomicBool::new(false),
                 scan_run: AtomicU64::new(0),
                 ports_run: AtomicU64::new(0),
@@ -1155,7 +1231,11 @@ pub fn run() {
             nmap_start,
             nmap_stop,
             net_load,
-            net_save
+            net_save,
+            app_version,
+            updated_from,
+            update_check,
+            update_install
         ])
         .build(tauri::generate_context!())
         .expect("failed to start PingGrid")
@@ -1167,6 +1247,11 @@ pub fn run() {
                 app.book.lock().unwrap().close_all(now_ms(), gap);
                 // Keeps where the mini window was left.
                 save_now(&app);
+                // Everything is saved: the new version can take over.
+                let ready = app.update.lock().unwrap().take();
+                if let Some((ready, hidden)) = ready {
+                    update::launch(ready, &app_version(handle.clone()), hidden);
+                }
             }
         });
 }

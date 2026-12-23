@@ -185,6 +185,33 @@ pub fn page(url: &str, timeout_ms: u32, max_bytes: usize) -> Option<Page> {
     Some(Page { status, server, body: String::from_utf8_lossy(&body).into_owned() })
 }
 
+/// Reads a whole file from the internet, with the certificate checked. Fails
+/// above `max_bytes`, and with the status when the server refuses.
+pub fn download(url: &str, timeout_ms: u32, max_bytes: usize, on_bytes: &mut dyn FnMut(usize)) -> Result<Vec<u8>, Reply> {
+    let (request, ms) = send(url, timeout_ms, false)?;
+    let Some(status) = status_of(&request) else { return Err(failed()) };
+    if status != 200 {
+        return Err(Reply { kind: Kind::Http, from: None, ms, ttl: None, status: Some(status) });
+    }
+    let mut body = Vec::new();
+    let mut chunk = vec![0u8; 64 * 1024];
+    loop {
+        let mut read = 0u32;
+        let ok = unsafe { WinHttpReadData(request.request.0, chunk.as_mut_ptr().cast(), chunk.len() as u32, &mut read) };
+        if ok == 0 {
+            return Err(failed());
+        }
+        if read == 0 {
+            return Ok(body);
+        }
+        body.extend_from_slice(&chunk[..read as usize]);
+        if body.len() > max_bytes {
+            return Err(Reply::failed(Kind::Error));
+        }
+        on_bytes(body.len());
+    }
+}
+
 /// Turns the few HTML entities titles use back into characters.
 pub fn unescape(text: &str) -> String {
     text.replace("&amp;", "&")
@@ -253,6 +280,28 @@ mod tests {
         assert_eq!((page.status, page.server.as_deref()), (200, Some("lighttpd/1.4")));
         assert_eq!(title(&page.body).as_deref(), Some("Router & Wi-Fi setup"));
         assert_eq!(title("<p>no title</p>"), None);
+    }
+
+    #[test]
+    fn downloads_a_whole_file_up_to_the_limit() {
+        let body: Vec<u8> = (0..200_000u32).map(|i| i as u8).collect();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://127.0.0.1:{}/file", listener.local_addr().unwrap().port());
+        let sent = body.clone();
+        thread::spawn(move || {
+            for stream in listener.incoming().take(2) {
+                let mut stream = stream.unwrap();
+                let _ = stream.read(&mut [0u8; 2048]);
+                let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", sent.len());
+                let _ = stream.write_all(&sent);
+            }
+        });
+        let mut seen = 0;
+        assert_eq!(download(&url, 3000, body.len(), &mut |bytes| seen = bytes).unwrap(), body);
+        assert_eq!(seen, body.len());
+        assert!(download(&url, 3000, 1000, &mut |_| {}).is_err());
+        let missing = download(&format!("http://127.0.0.1:{}/", serve("404 Not Found")), 3000, 10, &mut |_| {}).unwrap_err();
+        assert_eq!((missing.kind, missing.status), (Kind::Http, Some(404)));
     }
 
     #[test]
