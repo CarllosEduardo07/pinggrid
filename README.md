@@ -48,16 +48,12 @@ A internet caiu, ou foi só o servidor? Em vez de abrir uma janela preta para ca
 
 ## Instalar
 
-Quando houver uma versão publicada, ela estará em [Releases](https://github.com/CarllosEduardo07/pinggrid/releases). Até lá, gere os arquivos você mesmo:
+Baixe a versão mais nova em **[Releases](https://github.com/CarllosEduardo07/pinggrid/releases/latest)**:
 
-```sh
-git clone https://github.com/CarllosEduardo07/pinggrid.git
-cd pinggrid
-npm install
-npm run release
-```
+- `PingGrid_…_x64-setup.exe`: instalador. Não pede administrador. Para atualizar, saia do app pela bandeja e instale por cima.
+- `PingGrid-portatil.exe`: abre direto, sem instalar.
 
-A pasta `release/` recebe o instalador, que não pede administrador, e o `PingGrid-portatil.exe`, que abre direto. O [guia de desenvolvimento](docs/DESENVOLVIMENTO.md) diz o que precisa estar instalado antes.
+Para compilar você mesmo, veja o [guia de desenvolvimento](docs/DESENVOLVIMENTO.md).
 
 > [!NOTE]
 > O app não tem assinatura digital, então o Windows pode mostrar o aviso do SmartScreen. Clique em **Mais informações** e **Executar assim mesmo**.
@@ -101,3 +97,7 @@ O app só roda quando você abre, a não ser que ligue **Iniciar com o Windows**
 Achou um problema ou teve uma ideia? Abra uma [issue](https://github.com/CarllosEduardo07/pinggrid/issues). Para mexer no código, comece pelo [guia de desenvolvimento](docs/DESENVOLVIMENTO.md).
 
 Os nomes de fabricantes vêm da lista pública do IEEE.
+
+## Licença
+
+[MIT](LICENSE)

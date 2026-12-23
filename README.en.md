@@ -48,16 +48,12 @@ Is the internet down, or just the server? Instead of a black window for every `p
 
 ## Install
 
-Published versions will be in [Releases](https://github.com/CarllosEduardo07/pinggrid/releases). Until there is one, build it yourself. You need Node 22.18 or newer, stable Rust and the Visual Studio C++ tools:
+Download the latest version from **[Releases](https://github.com/CarllosEduardo07/pinggrid/releases/latest)**:
 
-```sh
-git clone https://github.com/CarllosEduardo07/pinggrid.git
-cd pinggrid
-npm install
-npm run release
-```
+- `PingGrid_…_x64-setup.exe`: installer. No administrator rights needed. To update, quit the app from the notification area and install over it.
+- `PingGrid-portatil.exe`: runs without installing.
 
-The `release/` folder gets the installer, which does not ask for administrator rights, and `PingGrid-portatil.exe`, which runs without installing.
+To build it yourself, install Node 22.18 or newer, stable Rust and the Visual Studio C++ tools, then run `npm install` and `npm run release`.
 
 > [!NOTE]
 > The app is not digitally signed, so Windows may show a SmartScreen warning. Click **More info**, then **Run anyway**.
@@ -86,3 +82,7 @@ The app only runs when you open it, unless you turn on **Start with Windows**. C
 Found a problem or have an idea? Open an [issue](https://github.com/CarllosEduardo07/pinggrid/issues). The [development guide](docs/DESENVOLVIMENTO.md) (in Portuguese) explains the code.
 
 Maker names come from the public IEEE list.
+
+## License
+
+[MIT](LICENSE)

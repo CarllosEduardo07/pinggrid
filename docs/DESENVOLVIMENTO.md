@@ -61,6 +61,14 @@ O endereço identifica um ping no app inteiro. O IP de saída faz parte dele, co
 | `src/live.ts`, `src/history.ts` | Painel Resumo |
 | `src/i18n.ts`, `src/i18n-net.ts` | Textos em português e inglês |
 
+## Publicar uma versão
+
+1. Troque o número em `package.json`, `src-tauri/tauri.conf.json` e `src-tauri/Cargo.toml`, e rode `cargo check` para atualizar o `Cargo.lock`.
+2. Faça o commit e envie para `main`.
+3. Crie a tag com o mesmo número e envie: `git tag v2.5.0` e `git push origin v2.5.0`.
+
+O GitHub Actions testa, compila e publica o instalador e o portátil em Releases.
+
 ## Contribuir
 
 1. Abra uma issue contando o problema ou a ideia.
