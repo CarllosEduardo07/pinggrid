@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <title>PingGrid mini</title>
+    <link rel="stylesheet" href="/src/mini.css" />
+  </head>
+  <body>
+    <header data-tauri-drag-region>
+      <svg viewBox="0 0 1024 1024" aria-hidden="true" data-tauri-drag-region>
+        <rect x="64" y="64" width="424" height="424" rx="72" fill="#2a5bd7" />
+        <rect x="536" y="64" width="424" height="424" rx="72" fill="#c22637" />
+        <rect x="64" y="536" width="424" height="424" rx="72" fill="#2a5bd7" />
+        <rect x="536" y="536" width="424" height="424" rx="72" fill="#2a5bd7" />
+      </svg>
+      <strong data-tauri-drag-region>PingGrid</strong>
+      <button id="open" type="button">&#xE8A7;</button>
+      <button id="close" type="button">&#xE711;</button>
+    </header>
+    <ul id="rows"></ul>
+    <script type="module" src="/src/mini.ts"></script>
+  </body>
+</html>

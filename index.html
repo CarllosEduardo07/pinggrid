@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <title>PingGrid</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <!-- Sections of the app. Stays on screen when the saved list is hidden. -->
+    <nav id="rail" class="rail" data-label="railLabel">
+      <!-- The same drawing as src-tauri/icon.svg, the window and installer icon. -->
+      <svg class="rail-logo" viewBox="0 0 1024 1024" aria-hidden="true">
+        <rect x="64" y="64" width="424" height="424" rx="72" fill="#0d2f63" />
+        <rect x="536" y="64" width="424" height="424" rx="72" fill="#c22637" />
+        <rect x="64" y="536" width="424" height="424" rx="72" fill="#0d2f63" />
+        <rect x="536" y="536" width="424" height="424" rx="72" fill="#0d2f63" />
+        <g fill="none" stroke="#fff" stroke-width="52" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M190 196l84 80-84 80M318 366h60" />
+          <path d="M668 196l160 160M828 196L668 356" />
+          <path d="M190 668l84 80-84 80M318 838h60" />
+          <path d="M662 668l84 80-84 80M790 838h60" />
+        </g>
+      </svg>
+      <button id="go-pings" class="rail-item" type="button" aria-current="page" data-tip-key="railPingsTip">
+        <span class="glyph" aria-hidden="true">&#xE8A9;</span><span data-t="railPings"></span>
+      </button>
+      <button id="go-network" class="rail-item" type="button" aria-controls="network" data-tip-key="railNetworkTip">
+        <span class="glyph" aria-hidden="true">&#xE701;</span><span data-t="railNetwork"></span>
+      </button>
+      <button id="open-settings" class="rail-item rail-end" type="button" data-tip-key="settings">
+        <span class="glyph" aria-hidden="true">&#xE713;</span><span data-t="railSettings"></span>
+      </button>
+    </nav>
+
+    <nav id="side" class="side" data-label="saved">
+      <div class="brand">
+        <div>
+          <strong>PingGrid</strong>
+          <span data-t="brandTag"></span>
+        </div>
+      </div>
+      <div class="side-head">
+        <h2 data-t="saved"></h2>
+        <button id="add" class="icon" data-title="addAddress">&#xE710;</button>
+      </div>
+      <div id="targets"></div>
+      <button id="open-all" class="outlined" data-t="openAll"></button>
+    </nav>
+
+    <header class="bar">
+      <button id="toggle-side" class="icon" aria-controls="side">&#xE700;</button>
+      <form id="quick">
+        <span class="search-glyph" aria-hidden="true">&#xE721;</span>
+        <input id="quick-input" autocomplete="off" spellcheck="false" data-label="quickPlaceholder" data-placeholder="quickPlaceholder" />
+        <!-- Which address of this computer the ping leaves from. -->
+        <select id="quick-source" data-label="sourceLabel" data-tip-key="sourceTip"></select>
+        <button class="primary" data-t="ping"></button>
+      </form>
+      <div id="chips" class="chips" role="status" data-label="chipsLabel"></div>
+      <div class="bar-actions">
+        <!-- On narrow windows these keep their glyph and lose the words. -->
+        <button id="pause-all" class="quiet labeled"><span class="glyph" aria-hidden="true"></span><span class="label"></span></button>
+        <button id="toggle-history" class="quiet labeled" aria-expanded="false" aria-controls="history">
+          <span class="glyph" aria-hidden="true">&#xE9D9;</span><span class="label"></span><b class="count" hidden></b>
+        </button>
+        <button id="toggle-mini" class="icon" data-title="miniTitle" aria-pressed="false">&#xEE49;</button>
+      </div>
+    </header>
+
+    <main id="grid"></main>
+
+    <!-- Takes the place of the panes while open. Built by src/network.ts. -->
+    <section id="network" class="network" data-label="netTitle" hidden></section>
+
+    <aside id="history" data-label="summary" hidden>
+      <div class="side-head">
+        <h2 data-t="summary"></h2>
+        <button id="close-history" class="icon" data-title="close">&#xE711;</button>
+      </div>
+      <div class="tabs" role="group">
+        <button id="tab-live" data-t="tabLive"></button>
+        <button id="tab-days" data-t="tabDays"></button>
+        <button id="tab-failures" data-t="tabFailures"></button>
+        <button id="tab-timeline" data-t="tabTimeline"></button>
+      </div>
+      <div id="live-list"></div>
+      <select id="history-filter" data-label="filterByAddress"></select>
+      <div id="history-list"></div>
+      <div class="history-actions">
+        <button id="report" class="outlined" data-t="report"></button>
+        <button id="clear-history" class="quiet" data-t="clearHistory"></button>
+      </div>
+    </aside>
+
+    <!-- Notices sit under the panes so they never cover a terminal. -->
+    <footer id="events" class="events">
+      <div id="event-latest" class="event-latest" role="status" aria-live="polite"></div>
+      <button id="event-toggle" class="event-toggle" type="button" aria-expanded="false" aria-controls="event-list">
+        <span class="glyph">&#xEA8F;</span><span class="label" data-t="eventsAll"></span>
+        <span id="event-count" class="event-count" hidden></span>
+      </button>
+      <div id="event-list" class="event-list" hidden>
+        <div class="event-list-head">
+          <strong data-t="eventsAll"></strong>
+          <button id="event-clear" class="quiet" type="button" data-t="eventsClear"></button>
+        </div>
+        <ol id="event-items"></ol>
+      </div>
+    </footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
